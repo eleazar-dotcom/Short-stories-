@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Cactus Heist</title>
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#fff4e6; --ink:#3a1450; --btn:#1fc7b6; --btnInk:#3a1450; color-scheme: light; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1a0b26; --ink:#ffe3c2; --btn:#1fc7b6; --btnInk:#1a0b26; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center;
+         background:var(--bg); color:var(--ink); font-family:'Lilita One', system-ui, sans-serif; padding:12px; gap:12px; }
+  .stage { width:min(100%, 480px); aspect-ratio:9/16; position:relative; border-radius:18px; overflow:hidden;
+           box-shadow:0 0 0 4px var(--ink); }
+  canvas { width:100%; height:100%; display:block; }
+  button { font:inherit; font-size:1.2rem; padding:10px 26px; border:3px solid var(--ink); border-radius:999px;
+           background:var(--btn); color:var(--btnInk); cursor:pointer; }
+  button:focus-visible { outline:3px dashed var(--ink); outline-offset:4px; }
+</style>
+</head>
+<body>
+<div class="stage"><canvas id="c" width="540" height="960" aria-label="Animated short: The Cactus Heist"></canvas></div>
+<button id="replay">Replay</button>
+<script>
+const cv = document.getElementById('c'), x = cv.getContext('2d');
+const W = 540, H = 960, DUR = 31;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let t0 = performance.now();
+document.getElementById('replay').onclick = () => { t0 = performance.now(); confetti = []; };
+
+const C = { sky1:'#ff5fa2', sky2:'#ffb84d', sand:'#ffb84d', sand2:'#f08a3c', sand3:'#d9633a',
+            plum:'#3a1450', teal:'#1fc7b6', white:'#fff', skin:'#ffd27a' };
+const ease = p => p<0?0:p>1?1:p*p*(3-2*p);
+const lerp = (a,b,p) => a+(b-a)*ease(p);
+const rect = (c,X,Y,w,h) => { x.fillStyle=c; x.fillRect(X,Y,w,h); x.strokeStyle=C.plum; x.lineWidth=3; x.strokeRect(X,Y,w,h); };
+
+// ---------- characters ----------
+function blocky(px, py, s, shirt, pants, swing, opts={}) {
+  x.save(); x.translate(px, py); x.scale(s, s);
+  const a = Math.sin(swing)*0.6;
+  // legs
+  [[-12,a],[2,-a]].forEach(([lx,ang])=>{ x.save(); x.translate(lx+5,0); x.rotate(ang); rect(pants,-5,0,10,34); x.restore(); });
+  rect(shirt,-16,-44,32,44);           // torso
+  // arms
+  const arm = opts.armsUp ? Math.PI : 0;
+  [[-22,-a+ (opts.armsUp?Math.PI:0)],[16,a+(opts.armsUp?-Math.PI:0)]].forEach(([ax,ang])=>{ x.save(); x.translate(ax+3,-42); x.rotate(ang); rect(C.skin,-4,0,9,36); x.restore(); });
+  rect(C.skin,-14,-72,28,28);          // head
+  x.fillStyle=C.plum; x.fillRect(-8,-62,4,6); x.fillRect(4,-62,4,6);
+  if (opts.mad) { x.fillRect(-8,-52,16,3); } else { x.beginPath(); x.arc(0,-53,6,0,Math.PI); x.lineWidth=3; x.strokeStyle=C.plum; x.stroke(); }
+  if (opts.hat) { rect(opts.hat,-18,-82,36,12); rect(opts.hat,-10,-94,20,12); }
+  if (opts.band) { rect(opts.band,-14,-74,28,7); }
+  x.restore();
+}
+function cactus(px, py, s, face=true) {
+  x.save(); x.translate(px,py); x.scale(s,s);
+  rect('#c96bd6',-14,0,28,14);           // pot
+  rect('#3ec46d',-8,-40,16,40); rect('#3ec46d',-20,-28,8,16); rect('#3ec46d',12,-34,8,16);
+  if (face){ x.fillStyle=C.plum; x.fillRect(-5,-30,3,4); x.fillRect(2,-30,3,4); x.fillRect(-3,-22,6,2); }
+  x.restore();
+}
+function skiff(px, py, s, tilt=0) {
+  x.save(); x.translate(px,py); x.rotate(tilt); x.scale(s,s);
+  rect('#6b3fa0',-70,0,140,22); rect('#ff3d6e',-58,-8,116,10);
+  x.fillStyle=C.teal; x.globalAlpha=.6; x.fillRect(-60,24,120,6+Math.random()*6); x.globalAlpha=1;
+  x.restore();
+}
+function board(px,py,s){ x.save(); x.translate(px,py); x.scale(s,s); rect(C.teal,-34,0,68,10);
+  x.fillStyle='#bff7f1'; x.globalAlpha=.7; x.fillRect(-26,12,52,4+Math.random()*5); x.globalAlpha=1; x.restore(); }
+function turtle(px,py,s){
+  x.save(); x.translate(px,py); x.scale(s,s);
+  rect('#2a9d8f',-150,-60,300,70); rect('#36c2a8',-120,-100,240,44); rect('#5de0c4',-70,-125,140,28);
+  rect('#8fd16a',150,-50,70,48);                      // head
+  x.fillStyle=C.plum; x.fillRect(190,-38,10,10); x.fillRect(178,-16,30,4);
+  rect('#8fd16a',-120,8,40,26); rect('#8fd16a',80,8,40,26);
+  x.restore();
+}
+
+// ---------- world ----------
+function sky(sun=1){
+  const g=x.createLinearGradient(0,0,0,H); g.addColorStop(0,C.sky1); g.addColorStop(.7,C.sky2); x.fillStyle=g; x.fillRect(0,0,W,H);
+  x.fillStyle='#fff3b0'; x.fillRect(340,170+ (1-sun)*80,110,110);
+}
+function dunes(scroll){
+  [[C.sand,560,.3,40],[C.sand2,650,.6,55],[C.sand3,760,1,30]].forEach(([c,base,sp,amp])=>{
+    x.fillStyle=c; x.beginPath(); x.moveTo(0,H);
+    for(let i=0;i<=W;i+=12){ x.lineTo(i, base+Math.sin((i+scroll*sp)/90)*amp); }
+    x.lineTo(W,H); x.fill();
+  });
+}
+function town(){
+  [[30,560,90,140,'#ffd9a0'],[140,600,70,100,'#ffc0d8'],[420,580,90,120,'#c9f0e6']].forEach(([X,Y,w,h,c])=>{ rect(c,X,Y,w,h); rect(C.plum,X+w/2-10,Y+h-40,20,40); });
+}
+function caption(text, p){
+  if(p<=0) return;
+  const k = calm ? 1 : 1 + (1-ease(Math.min(p*4,1)))*0.6;
+  x.save(); x.translate(W/2, 150); x.scale(k,k); x.textAlign='center'; x.font='46px "Lilita One", system-ui';
+  x.lineWidth=10; x.strokeStyle=C.plum; x.lineJoin='round';
+  text.split('\n').forEach((ln,i)=>{ x.strokeText(ln,0,i*54); x.fillStyle=C.white; x.fillText(ln,0,i*54); });
+  x.restore();
+}
+function pop(text, px, py, p, color='#fff35c'){
+  if(p<=0||p>=1) return;
+  x.save(); x.globalAlpha=1-p; x.textAlign='center'; x.font='40px "Lilita One", system-ui';
+  x.lineWidth=8; x.strokeStyle=C.plum; x.strokeText(text,px,py-p*80); x.fillStyle=color; x.fillText(text,px,py-p*80); x.restore();
+}
+let confetti=[];
+function party(t){
+  if(confetti.length<160 && !calm) for(let i=0;i<4;i++) confetti.push({x:Math.random()*W,y:-20,v:2+Math.random()*4,c:['#ff3d6e','#fff35c',C.teal,'#c96bd6'][i]});
+  confetti.forEach(p=>{p.y+=p.v; if(p.y>H) p.y=-20; x.fillStyle=p.c; x.fillRect(p.x,p.y,10,10);});
+}
+
+// ---------- timeline ----------
+function frame(now){
+  const t=(now-t0)/1000; x.save();
+  let shake=0;
+
+  if (t<4){                                     // scene 1: peaceful town
+    sky(); dunes(0); town();
+    blocky(230,770,1.4,'#ff3d6e','#3d5afe',Math.sin(t*3)*.2,{band:C.teal});
+    cactus(330,770,1.4);
+    pop('❤', 330, 680, (t%1.3)/1.3,'#ff3d6e');
+    caption('just me and Spike\nvibing', t-0.3);
+  } else if (t<8.5){                             // scene 2: the heist
+    const p=(t-4)/4.5; shake = t>5.5&&t<6.5 ? 10 : 0;
+    sky(); dunes(0); town();
+    const sx=lerp(-200,280,p*2.2), sy=lerp(500,700,p*2.2);
+    const grabbed = t>5.8;
+    blocky(230,770,1.4,'#ff3d6e','#3d5afe',0,{band:C.teal, armsUp:grabbed});
+    if(!grabbed) cactus(330,770,1.4);
+    const ex = grabbed ? lerp(320,700,(t-6.2)/2.2) : sx, ey = grabbed ? lerp(700,420,(t-6.2)/2.2) : sy;
+    skiff(ex,ey,1); blocky(ex-10,ey-8,1,'#222','#555',0,{hat:'#ff3d6e',mad:true});
+    if(grabbed) cactus(ex+40,ey-10,1);
+    caption(grabbed?'BRO STOLE\nMY CACTUS 💀':'wait who is that', grabbed?t-5.8:t-4.3);
+  } else if (t<14.5){                            // scene 3: chase
+    const s=(t-8.5)*420; shake= calm?0:3;
+    sky(.7); dunes(s);
+    const bob=Math.sin(t*6)*8;
+    skiff(380,520+Math.sin(t*4)*14,1,-.05); blocky(370,512+Math.sin(t*4)*14,1,'#222','#555',0,{hat:'#ff3d6e',mad:true}); cactus(410,510+Math.sin(t*4)*14,1);
+    board(150,720+bob,1.2); blocky(150,718+bob,1.2,'#ff3d6e','#3d5afe',0.4,{band:C.teal,mad:true});
+    caption('not on my watch', t-8.7);
+    pop('SPEED +50', 150, 620, ((t-9.5)%2)/2,'#bff7f1');
+  } else if (t<19.5){                            // scene 4: turtle rises
+    const p=(t-14.5)/5; shake = p<.5 ? 14*(1-p*2) : 0;
+    sky(.7); dunes((t-8.5)*420);
+    const ty=lerp(1100,800,p*1.6);
+    turtle(220,ty,1.1);
+    const onShell = p>.5;
+    const py = onShell ? ty-150 : 720;
+    if(!onShell){ board(150,py,1.2); }
+    blocky(onShell?200:150,py,1.2,'#ff3d6e','#3d5afe',onShell?t*6:0,{band:C.teal,armsUp:onShell});
+    skiff(400,500,1,-.05); blocky(390,492,1,'#222','#555',0,{hat:'#ff3d6e'}); cactus(430,490,1);
+    caption(p<.5?'the ground is…\nshaking??':'the turtle said\n"I got you"', p<.5?t-14.7:t-17);
+  } else if (t<23.5){                            // scene 5: the bonk + catch
+    const p=(t-19.5)/4; shake = p>.25&&p<.4 ? 18:0;
+    sky(.7); dunes(0); turtle(220,800,1.1);
+    const hit=p>.3;
+    const sxp = hit ? lerp(400,720,(p-.3)*2) : 400, syp = hit? lerp(500,200,(p-.3)*2) : 500;
+    skiff(sxp,syp,1, hit?(p*6):-.05); blocky(sxp-10,syp-8,1,'#222','#555',0,{hat:'#ff3d6e',mad:true});
+    const cp = hit ? Math.min((p-.3)/.4,1) : 0;
+    const cx = hit? lerp(430,240,cp) : 430, cy = hit? 490 - Math.sin(cp*Math.PI)*260 + cp*150 : 490;
+    blocky(230,650,1.2,'#ff3d6e','#3d5afe',0,{band:C.teal,armsUp:true});
+    if(!hit) cactus(430,490,1); else cactus(cx,cy - (cp>=1?20:0),1);
+    caption(hit?(cp>=1?'+1000 AURA':'BONK'):'get him, shell bro', hit?(cp>=1?t-22:t-20.7):t-19.6);
+    pop('BONK!', 450, 440, (t-20.7)/1);
+  } else {                                       // scene 6: party
+    sky(1); dunes(0); town(); party(t);
+    const d=(t-23.5)*8;
+    blocky(200,780,1.4,'#ff3d6e','#3d5afe',d,{band:C.teal,armsUp:Math.sin(d)>0});
+    cactus(320,780,1.4);
+    x.save(); x.translate(320,720); x.rotate(Math.sin(d)*.15); x.restore();
+    turtle(420,980,.6);
+    caption('Spike is home 🌵\nfollow for part 2', t-23.8);
+    if(t>DUR){ t0 = now; confetti=[]; }
+  }
+  if(shake && !calm){ const img=x.getImageData(0,0,W,H); x.clearRect(0,0,W,H); x.putImageData(img,(Math.random()-.5)*shake,(Math.random()-.5)*shake); }
+  x.restore();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
